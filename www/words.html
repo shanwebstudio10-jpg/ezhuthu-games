@@ -61,6 +61,7 @@ button{font:inherit;color:inherit}
 .pool .c.clr{animation:clr .45s forwards}
 .opt.clr{animation:clr .45s forwards}
 .bad{animation:shake .25s}
+.pool .c,.slots{touch-action:none}
 </style>
 <script src="words.js"></script>
 </head>
@@ -88,12 +89,14 @@ function shuffle(a,r){r=r||Math.random;a=a.slice();for(var i=a.length-1;i>0;i--)
 function split(w){return w.match(/[\u0B85-\u0B94]|[\u0B95-\u0BB9](?:\u0BCD|[\u0BBE-\u0BCC]\u0BD7?)?/g)||[]}
 var TOTAL=30,W=6,H=6;
 /* விளையாடும் முறைகள்: புதிய முறை சேர்க்க METHODS, INFO மற்றும் drawQ/ஒவ்வொரு handler-இல் சேர்க்கவும் */
-var METHODS=["swipe","tap","slots","missing","pick"];
+var METHODS=["swipe","tap","slots","missing","pick","drag","memory"];
 var INFO={swipe:["🔗","விரலால் இழுத்து இணை","எழுத்துக்களை வரிசையாக விரலால் இழுத்து சொல்லை உருவாக்கவும்"],
 tap:["👆","வரிசையாகத் தொடு","எழுத்துக்களை சரியான வரிசையில் தொடவும்"],
 slots:["🧩","இடத்தை நிரப்பு","எழுத்துக்களைத் தொட்டு காலி இடங்களை நிரப்பவும்"],
 missing:["❓","விடுபட்டதைக் கண்டுபிடி","விடுபட்ட எழுத்தைத் தேர்ந்தெடுக்கவும்"],
-pick:["🖼️","சரியான சொல்","படத்துக்கு ஏற்ற சொல்லைத் தேர்ந்தெடுக்கவும்"]};
+pick:["🖼️","சரியான சொல்","படத்துக்கு ஏற்ற சொல்லைத் தேர்ந்தெடுக்கவும்"],
+drag:["✋","இழுத்து விடு","எழுத்துக்களை இழுத்து சரியான காலி இடத்தில் விடவும் (தொட்டாலும் போதும்)"],
+memory:["🧠","நினைவில் வை","சொல்லை கவனமாகப் பார்க்கவும். மறைந்ததும் நினைவிலிருந்து அமைக்கவும்"]};
 var ALL=WORDS_TEXT.split('\n').map(function(x){return x.trim()}).filter(function(x){return x&&x.charAt(0)!=='#'}).map(function(x){var p=x.split(',');var w=p[0].trim();return{w:w,e:(p[1]||'').trim(),lv:+p[2]||0,u:split(w)}}).filter(function(o){return o.u.length>=2});
 var UNITS=[];ALL.forEach(function(o){o.u.forEach(function(u){if(UNITS.indexOf(u)<0)UNITS.push(u)})});
 function col(u){return 't'+(UNITS.indexOf(u)%6)}
@@ -114,20 +117,24 @@ function home(){
   $('ov').className='ov';$('game').className='view';$('home').className='view on';
   var h='';
   for(var i=1;i<=TOTAL;i++){var open=i===1||save.stars[i-1]>0,s=save.stars[i]||0;
-    h+='<button type="button" class="lb'+(open?'':' lock')+'" data-i="'+i+'"><div class="n">'+(open?i:'🔒')+'</div><div class="s">'+INFO[METHODS[(i-1)%5]][0]+(s?' '+'⭐'.repeat(s):'')+'</div></button>';}
+    h+='<button type="button" class="lb'+(open?'':' lock')+'" data-i="'+i+'"><div class="n">'+(open?i:'🔒')+'</div><div class="s">'+INFO[METHODS[(i-1)%METHODS.length]][0]+(s?' '+'⭐'.repeat(s):'')+'</div></button>';}
   $('map').innerHTML=h;
   Array.prototype.forEach.call(document.querySelectorAll('.lb'),function(b){b.onclick=function(){var i=+b.dataset.i;if(i===1||save.stars[i-1]>0)start(i)}});
 }
 var lvl=1,M='swipe',qs=[],qi=0,score=0,wrong=0,busy=false,over=false,G=[],path=[],drag=false,sl=[],pool=[],hole=0,opts=[],hide=false;
 function isGrid(){return M==='swipe'||M==='tap'}
+function isSlot(){return M==='slots'||M==='drag'||M==='memory'}
 function start(l){
-  lvl=l;M=METHODS[(l-1)%5];score=0;wrong=0;busy=false;over=false;path=[];qi=0;drag=false;
+  lvl=l;M=METHODS[(l-1)%METHODS.length];score=0;wrong=0;busy=false;over=false;path=[];qi=0;drag=false;
   var k=isGrid()?(l<6?1:l<14?2:3):(l<15?3:4);
   qs=wordsFor(l,k);hide=isGrid()&&l>=16;
   $('home').className='view';$('game').className='view on';$('ov').className='ov';
   $('ttl').textContent='நிலை '+l+' '+INFO[M][0]+' '+INFO[M][1];$('hint').textContent=INFO[M][2];$('cur').textContent='';
-  if(isGrid()){var cells=[];qs.forEach(function(q){q.u.forEach(function(u){cells.push(u)})});
-    while(cells.length<W*H)cells.push(UNITS[rnd(UNITS.length)]);G=shuffle(cells);drawGrid()}
+  if(isGrid()){var cells=null;
+    if(M==='swipe'){for(var a=0;a<60&&!cells;a++)cells=layout()}
+    if(!cells){cells=[];qs.forEach(function(q){q.u.forEach(function(u){cells.push(u)})});
+      while(cells.length<W*H)cells.push(UNITS[rnd(UNITS.length)]);cells=shuffle(cells)}
+    G=cells;drawGrid()}
   else initQ();
   hud();
 }
@@ -137,6 +144,24 @@ function hud(){
   $('goals').innerHTML=isGrid()?qs.map(function(q,i){return'<span class="gc t'+(i%6)+(q.done?' done':'')+'">'+q.e+' '+(q.done||!hide?q.w:q.u.map(function(){return'＿'}).join(' '))+'</span>'}).join(''):'';
 }
 /* ---- grid (swipe / tap) ---- */
+function findPath(cells,n){
+  for(var tries=0;tries<80;tries++){
+    var st=rnd(W*H);if(cells[st])continue;
+    var p=[st],used={};used[st]=1;
+    while(p.length<n){var last=p[p.length-1],lr=(last/W)|0,lc=last%W,nb=[];
+      [[-1,0],[1,0],[0,-1],[0,1]].forEach(function(d){var nr=lr+d[0],nc=lc+d[1];
+        if(nr>=0&&nr<H&&nc>=0&&nc<W){var ni=nr*W+nc;if(!cells[ni]&&!used[ni])nb.push(ni)}});
+      if(!nb.length)break;var nx=nb[rnd(nb.length)];p.push(nx);used[nx]=1}
+    if(p.length===n)return p;
+  }
+  return null;
+}
+function layout(){
+  var cells=[];for(var i=0;i<W*H;i++)cells.push(null);
+  for(var k=0;k<qs.length;k++){var p=findPath(cells,qs[k].u.length);if(!p)return null;
+    p.forEach(function(ci,j){cells[ci]=qs[k].u[j]})}
+  return cells.map(function(c){return c||UNITS[rnd(UNITS.length)]});
+}
 function drawGrid(fresh){
   var h='<div class="board">';
   G.forEach(function(u,i){h+='<div class="c '+col(u)+(fresh&&fresh.indexOf(i)>=0?' dr':'')+'" data-i="'+i+'" style="--d:2">'+u+'</div>'});
@@ -166,12 +191,15 @@ function check(final){
 }
 var play=$('play');
 play.addEventListener('pointerdown',function(e){
-  if(busy||over||!isGrid())return;var t=e.target.closest('.c');if(!t)return;var i=+t.dataset.i;
+  if(busy||over)return;
+  if(M==='drag'){var d0=e.target.closest('[data-a="p"]');if(d0)startDrag(e,d0);return}
+  if(!isGrid())return;var t=e.target.closest('.c');if(!t)return;var i=+t.dataset.i;
   if(M==='swipe'){drag=true;path=[i];mark()}
   else if(path.indexOf(i)<0){path.push(i);mark();beep(400+path.length*60,.04);check(false)}
 });
 play.addEventListener('pointermove',function(e){
   if(!drag||busy)return;var el=document.elementFromPoint(e.clientX,e.clientY);var t=el&&el.closest&&el.closest('.c');if(!t)return;
+  var rc=t.getBoundingClientRect();if(Math.hypot(e.clientX-(rc.left+rc.width/2),e.clientY-(rc.top+rc.height/2))>rc.width*.36)return;
   var i=+t.dataset.i,last=path[path.length-1];if(i===last)return;
   if(path.length>1&&i===path[path.length-2]){path.pop();mark();return}
   if(path.indexOf(i)<0&&adj(i,last)){path.push(i);mark();beep(400+path.length*60,.04)}
@@ -181,14 +209,16 @@ play.addEventListener('pointerup',endDrag);play.addEventListener('pointercancel'
 /* ---- question methods (slots / missing / pick) ---- */
 function initQ(){
   var q=qs[qi];
-  if(M==='slots'){pool=shuffle(q.u.concat(decoys(2,q.u)));sl=q.u.map(function(){return null})}
+  if(isSlot()){pool=shuffle(q.u.concat(decoys(2,q.u)));sl=q.u.map(function(){return null})}
   if(M==='missing'){hole=rnd(q.u.length);opts=shuffle([q.u[hole]].concat(decoys(3,[q.u[hole]])))}
   if(M==='pick'){var o=shuffle(ALL.filter(function(x){return x.w!==q.w})).slice(0,2).map(function(x){return x.w});opts=shuffle([q.w].concat(o))}
+  if(M==='memory'){busy=true;$('play').innerHTML='<div class="big">'+q.e+'</div><div class="cur" style="text-align:center;font-size:2.2rem">'+q.w+'</div>';
+    setTimeout(function(){busy=false;drawQ()},2500);return}
   drawQ();
 }
 function drawQ(){
   var q=qs[qi],h='<div class="big">'+q.e+'</div>';
-  if(M==='slots'){
+  if(isSlot()){
     h+='<div class="slots" id="slots">'+q.u.map(function(_,k){var pi=sl[k];return'<button type="button" class="sl'+(pi!=null?' fill':'')+'" data-a="s" data-k="'+k+'">'+(pi!=null?pool[pi]:'')+'</button>'}).join('')+'</div><div class="pool">'+
     pool.map(function(u,i){return'<button type="button" class="c '+col(u)+'" data-a="p" data-i="'+i+'"'+(sl.indexOf(i)>=0?' style="visibility:hidden"':'')+'>'+u+'</button>'}).join('')+'</div>';
   }else if(M==='missing'){
@@ -204,11 +234,27 @@ function good(q,el){
   setTimeout(function(){busy=false;qi++;if(qi>=qs.length)finish(true);else initQ()},450);
 }
 function bad(el){penalty([el])}
+function place(i,k){sl[k]=i;beep(500,.05);drawQ();if(sl.indexOf(null)<0)checkSlots()}
+function checkSlots(){var q=qs[qi],s=sl.map(function(i){return pool[i]}).join(''),box=$('slots');
+  if(s===q.u.join(''))good(q,box);else{bad(box);busy=true;setTimeout(function(){sl=q.u.map(function(){return null});busy=false;drawQ()},350)}}
+var gh=null,dsx=0,dsy=0,dtile=null;
+function startDrag(e,t){dtile=t;dsx=e.clientX;dsy=e.clientY;gh=t.cloneNode(true);
+  gh.style.cssText='position:fixed;pointer-events:none;z-index:50;opacity:.9;transform:scale(1.15);width:'+t.offsetWidth+'px;height:'+t.offsetHeight+'px;left:'+(e.clientX-t.offsetWidth/2)+'px;top:'+(e.clientY-t.offsetHeight/2)+'px';
+  document.body.appendChild(gh);t.style.opacity=.3;
+  document.addEventListener('pointermove',dmove);document.addEventListener('pointerup',dup);document.addEventListener('pointercancel',dup)}
+function dmove(e){if(!gh)return;gh.style.left=(e.clientX-gh.offsetWidth/2)+'px';gh.style.top=(e.clientY-gh.offsetHeight/2)+'px'}
+function dup(e){
+  document.removeEventListener('pointermove',dmove);document.removeEventListener('pointerup',dup);document.removeEventListener('pointercancel',dup);
+  if(gh){gh.remove();gh=null}
+  var moved=Math.hypot(e.clientX-dsx,e.clientY-dsy)>12,i=+dtile.dataset.i,k=-1;dtile=null;
+  if(moved){var el=document.elementFromPoint(e.clientX,e.clientY),sp=el&&el.closest&&el.closest('[data-a="s"]');
+    if(sp&&sl[+sp.dataset.k]==null)k=+sp.dataset.k}
+  else k=sl.indexOf(null);
+  if(k>=0)place(i,k);else drawQ();
+}
 play.addEventListener('click',function(e){
   if(busy||over||isGrid())return;var t=e.target.closest('[data-a]');if(!t)return;var a=t.dataset.a,q=qs[qi];
-  if(a==='p'){var k=sl.indexOf(null);if(k<0)return;sl[k]=+t.dataset.i;beep(500,.05);drawQ();
-    if(sl.indexOf(null)<0){var s=sl.map(function(i){return pool[i]}).join('');var box=$('slots');
-      if(s===q.u.join(''))good(q,box);else{bad(box);busy=true;setTimeout(function(){sl=q.u.map(function(){return null});busy=false;drawQ()},350)}}}
+  if(a==='p'){if(M==='drag')return;var k=sl.indexOf(null);if(k>=0)place(+t.dataset.i,k)}
   else if(a==='s'){var k2=+t.dataset.k;if(sl[k2]!=null){sl[k2]=null;drawQ()}}
   else if(a==='m'){if(t.dataset.u===q.u[hole])good(q,t);else bad(t)}
   else if(a==='w'){if(t.dataset.w===q.w)good(q,t);else bad(t)}
